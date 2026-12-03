@@ -26,7 +26,7 @@ if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
 fi
 RUN_USER="$(whoami)"
 
-echo "==> [1/7] Installing system packages (git, aria2, ffmpeg)..."
+echo "==> [1/7] Installing system packages (git, aria2, ffmpeg, build-essential)..."
 export DEBIAN_FRONTEND=noninteractive
 $SUDO apt-get update -y
 $SUDO apt-get install -y --no-install-recommends \
@@ -37,7 +37,8 @@ $SUDO apt-get install -y --no-install-recommends \
   aria2 \
   ffmpeg \
   libgl1 \
-  libglib2.0-0
+  libglib2.0-0 \
+  build-essential
 
 echo "==> [2/7] Installing uv (fast Python & venv manager)..."
 if ! command -v uv >/dev/null 2>&1; then
@@ -55,8 +56,10 @@ fi
 
 echo "==> [4/7] Creating venv and installing PyTorch + ComfyUI dependencies..."
 if [ ! -d "$COMFY_DIR/.venv" ]; then
-  # --seed installs pip inside the venv so ComfyUI-Manager can install node deps
-  uv venv --seed --python 3.12 "$COMFY_DIR/.venv"
+  # --seed installs pip inside the venv so ComfyUI-Manager can install node deps.
+  # --python-preference only-managed uses uv's standalone Python 3.12, which bundles
+  # Python.h (needed by Triton JIT) and avoids Ubuntu's python3.12-dev apt conflicts.
+  uv venv --seed --python 3.12 --python-preference only-managed "$COMFY_DIR/.venv"
 fi
 
 # shellcheck disable=SC1091
