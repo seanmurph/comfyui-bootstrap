@@ -65,13 +65,13 @@ cd comfyui-bootstrap
 | `ENABLE_CLOUDFLARE_TUNNEL` | `1` | Set to `0` to disable `cloudflared` and the Cloudflare Quick Tunnel |
 | `ENABLE_SYSTEMD` | `1` | Set to `0` to skip `systemd` services and run via `nohup` |
 | `PORT` | `8188` | Port ComfyUI listens on |
-| `TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu128` | PyTorch wheel index (e.g. switch to `cu126` for older CUDA drivers) |
+| `TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu130` | PyTorch wheel index (CUDA 13.0 for Blackwell; override with e.g. `cu132` or `cu128` if needed) |
 | `BASE_DIR` | `/workspace` (if writable) else `$HOME` | Parent directory where `ComfyUI/` is installed |
 
 Example with custom CUDA version:
 
 ```bash
-ssh ubuntu@<INSTANCE_IP> 'TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126 bash -s' < bootstrap_comfyui.sh
+ssh ubuntu@<INSTANCE_IP> 'TORCH_INDEX_URL=https://download.pytorch.org/whl/cu132 bash -s' < bootstrap_comfyui.sh
 ```
 
 ---

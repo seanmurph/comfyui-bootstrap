@@ -7,7 +7,7 @@ set -euo pipefail
 # ==============================================================================
 
 PORT="${PORT:-8188}"
-TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu128}"
+TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu130}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}" # Set to 0 to disable Cloudflare Quick Tunnel
 ENABLE_SYSTEMD="${ENABLE_SYSTEMD:-1}"                     # Set to 1 to auto-start on boot (when systemd is available)
 
@@ -64,7 +64,20 @@ source "$COMFY_DIR/.venv/bin/activate"
 
 uv pip install --python "$COMFY_DIR/.venv/bin/python" --upgrade \
   torch torchvision torchaudio --index-url "$TORCH_INDEX_URL"
-uv pip install --python "$COMFY_DIR/.venv/bin/python" -r "$COMFY_DIR/requirements.txt"
+uv pip install --python "$COMFY_DIR/.venv/bin/python" \
+  --extra-index-url "$TORCH_INDEX_URL" \
+  -r "$COMFY_DIR/requirements.txt"
+
+# Verify PyTorch CUDA version (and enforce $TORCH_INDEX_URL if requirements.txt swapped it)
+TORCH_CUDA=$("$COMFY_DIR/.venv/bin/python" -c "import torch; print(torch.version.cuda or '')")
+if [[ "$TORCH_INDEX_URL" == *"/cu13"* && "$TORCH_CUDA" != 13.* ]]; then
+  echo "    Detected PyTorch CUDA ${TORCH_CUDA:-none}; enforcing $TORCH_INDEX_URL..."
+  uv pip install --python "$COMFY_DIR/.venv/bin/python" --upgrade \
+    --reinstall-package torch --reinstall-package torchvision --reinstall-package torchaudio \
+    --index-url "$TORCH_INDEX_URL" \
+    torch torchvision torchaudio
+fi
+"$COMFY_DIR/.venv/bin/python" -c "import torch; print(f'    PyTorch {torch.__version__} (CUDA {torch.version.cuda})')"
 
 echo "==> [5/7] Installing custom nodes (ComfyUI-Manager, comfyui-civit-auto-dl)..."
 MANAGER_DIR="$COMFY_DIR/custom_nodes/ComfyUI-Manager"
