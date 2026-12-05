@@ -67,6 +67,11 @@ cd comfyui-bootstrap
 | `ENABLE_CLOUDFLARE_TUNNEL` | `1` | Set to `0` to disable `cloudflared` and the Cloudflare Quick Tunnel |
 | `ENABLE_SYSTEMD` | `1` | Set to `0` to skip `systemd` services and run via `nohup` |
 | `HIGH_VRAM` | `0` | Set to `1` (or pass `--highvram`) to add `--disable-dynamic-vram --highvram` (best for 96 GB GPUs like RTX PRO 6000) |
+| `ENABLE_SAGE_ATTENTION` | `0` | Set to `1` (or pass `--sage-attention`) to install SageAttention 2+ (`sm_120`) and pass `--use-sage-attention` |
+| `SAGE_WHEEL_URL` | *(empty)* | Optional prebuilt SageAttention `.whl` URL (skips source compilation when using `--sage-attention`) |
+| `ENABLE_FAST` | `0` | Set to `1` (or pass `--fast`) to pass `--fast fp16_accumulation` (customize via `FAST_FLAGS`) |
+| `ENABLE_COMPILE_CACHE` | `0` | Set to `1` (or pass `--compile-cache`) to persist Triton & TorchInductor caches in `$COMFY_DIR/.cache` across reboots |
+| `BLOCK_XFORMERS` | `0` | Set to `1` (or pass `--no-xformers`) to uninstall `xformers` if pulled in, protecting PyTorch `cu130` |
 | `COMFY_ARGS` | *(empty)* | Extra CLI flags passed to ComfyUI `main.py` |
 | `PORT` | `8188` | Port ComfyUI listens on |
 | `TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu130` | PyTorch wheel index (CUDA 13.0 for Blackwell; override with e.g. `cu132` or `cu128` if needed) |

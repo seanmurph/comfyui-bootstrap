@@ -11,12 +11,18 @@ TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu130}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}" # Set to 0 to disable Cloudflare Quick Tunnel
 ENABLE_SYSTEMD="${ENABLE_SYSTEMD:-1}"                     # Set to 1 to auto-start on boot (when systemd is available)
 HIGH_VRAM="${HIGH_VRAM:-0}"                               # Set to 1 (or pass --highvram) for --disable-dynamic-vram --highvram (e.g. RTX PRO 6000 96GB)
+ENABLE_SAGE_ATTENTION="${ENABLE_SAGE_ATTENTION:-0}"       # Set to 1 (or pass --sage-attention) to install SageAttention 2+ & pass --use-sage-attention
+SAGE_WHEEL_URL="${SAGE_WHEEL_URL:-}"                      # Optional prebuilt SageAttention .whl URL (skips compiling from source)
+ENABLE_FAST="${ENABLE_FAST:-0}"                           # Set to 1 (or pass --fast) to pass --fast $FAST_FLAGS
+FAST_FLAGS="${FAST_FLAGS:-fp16_accumulation}"             # Sub-flags for --fast (e.g. "fp16_accumulation" or "cublas_ops fp16_accumulation")
+ENABLE_COMPILE_CACHE="${ENABLE_COMPILE_CACHE:-0}"         # Set to 1 (or pass --compile-cache) to persist Triton/TorchInductor caches across reboots
+BLOCK_XFORMERS="${BLOCK_XFORMERS:-0}"                     # Set to 1 (or pass --no-xformers) to remove xformers if pulled in & protect cu130 PyTorch
 COMFY_ARGS="${COMFY_ARGS:-}"                              # Optional extra flags passed to ComfyUI main.py
 INIT_PACKS="${INIT_PACKS:-}"                              # Comma-separated model packs from models.yaml
 MODELS_CONFIG="${MODELS_CONFIG:-}"                        # Optional path or URL to models.yaml
 CALLER_DIR="$(pwd)"
 
-# Parse optional CLI arguments (e.g. -init MOSS_image or --highvram)
+# Parse optional CLI arguments (e.g. -init MOSS_image --highvram --fast --sage-attention)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -init|--init)
@@ -37,14 +43,34 @@ while [[ $# -gt 0 ]]; do
       HIGH_VRAM=1
       shift
       ;;
+    --sage-attention)
+      ENABLE_SAGE_ATTENTION=1
+      shift
+      ;;
+    --fast)
+      ENABLE_FAST=1
+      shift
+      ;;
+    --compile-cache)
+      ENABLE_COMPILE_CACHE=1
+      shift
+      ;;
+    --no-xformers)
+      BLOCK_XFORMERS=1
+      shift
+      ;;
     -h|--help)
       cat <<'USAGE'
-Usage: bootstrap_comfyui.sh [-init <pack1[,pack2]>] [--models-file <path|url>] [--highvram]
+Usage: bootstrap_comfyui.sh [options]
 
 Options:
   -init, --init <packs>       Model pack(s) from models.yaml to download after install
   -m, --models-file <path>    Path or URL to models.yaml (defaults to ./models.yaml or $COMFY_DIR/models.yaml)
-  --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (recommended for 96GB+ GPUs like RTX PRO 6000)
+  --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (96GB+ GPUs like RTX PRO 6000)
+  --sage-attention            Install SageAttention 2+ (sm_120) and pass --use-sage-attention
+  --fast                      Pass --fast fp16_accumulation (override via FAST_FLAGS)
+  --compile-cache             Persist Triton & TorchInductor caches in $COMFY_DIR/.cache across reboots
+  --no-xformers               Uninstall xformers if present to prevent PyTorch cu130 downgrades
   -h, --help                  Show this help message
 USAGE
       exit 0
@@ -59,6 +85,9 @@ done
 COMFY_LAUNCH_ARGS="--listen 0.0.0.0 --port ${PORT}"
 if [ "$HIGH_VRAM" = "1" ]; then
   COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram --highvram"
+fi
+if [ "$ENABLE_FAST" = "1" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --fast ${FAST_FLAGS}"
 fi
 if [ -n "$COMFY_ARGS" ]; then
   COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} ${COMFY_ARGS}"
@@ -134,6 +163,43 @@ if [[ "$TORCH_INDEX_URL" == *"/cu13"* && "$TORCH_CUDA" != 13.* ]]; then
     torch torchvision torchaudio
 fi
 "$COMFY_DIR/.venv/bin/python" -c "import torch; print(f'    PyTorch {torch.__version__} (CUDA {torch.version.cuda})')"
+
+# Optional: Remove xformers if present so it never downgrades PyTorch cu130
+if [ "$BLOCK_XFORMERS" = "1" ]; then
+  if "$COMFY_DIR/.venv/bin/python" -c "import xformers" >/dev/null 2>&1; then
+    echo "    Removing xformers (--no-xformers)..."
+    uv pip uninstall --python "$COMFY_DIR/.venv/bin/python" xformers || true
+  fi
+fi
+
+# Optional: Install SageAttention 2+ for Blackwell (sm_120)
+if [ "$ENABLE_SAGE_ATTENTION" = "1" ]; then
+  echo "    Installing SageAttention (--sage-attention)..."
+  SAGE_OK=0
+  if [ -n "$SAGE_WHEEL_URL" ]; then
+    uv pip install --python "$COMFY_DIR/.venv/bin/python" "$SAGE_WHEEL_URL" && SAGE_OK=1 || true
+  else
+    export PATH="/usr/local/cuda/bin:$PATH"
+    if command -v nvcc >/dev/null 2>&1; then
+      export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-12.0}"
+      export EXT_PARALLEL="${EXT_PARALLEL:-4}"
+      export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:---threads 8}"
+      export MAX_JOBS="${MAX_JOBS:-8}"
+      uv pip install --python "$COMFY_DIR/.venv/bin/python" ninja packaging
+      uv pip install --python "$COMFY_DIR/.venv/bin/python" --no-build-isolation \
+        "git+https://github.com/thu-ml/SageAttention.git" && SAGE_OK=1 || true
+    else
+      echo "    Warning: nvcc not found; skipping SageAttention source build (set SAGE_WHEEL_URL to install a prebuilt wheel)." >&2
+    fi
+  fi
+
+  if [ "$SAGE_OK" = "1" ] && "$COMFY_DIR/.venv/bin/python" -c "import sageattention" >/dev/null 2>&1; then
+    COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --use-sage-attention"
+    echo "    SageAttention installed and enabled (--use-sage-attention)."
+  else
+    echo "    Warning: SageAttention did not install cleanly; continuing with PyTorch SDPA." >&2
+  fi
+fi
 
 echo "==> [5/7] Installing custom nodes (ComfyUI-Manager, comfyui-civit-auto-dl)..."
 MANAGER_DIR="$COMFY_DIR/custom_nodes/ComfyUI-Manager"
@@ -490,6 +556,12 @@ if [ "$ENABLE_SYSTEMD" = "1" ] && [ -d /run/systemd/system ] && command -v syste
   USE_SYSTEMD=1
 fi
 
+COMPILE_CACHE_ENV=""
+if [ "$ENABLE_COMPILE_CACHE" = "1" ]; then
+  mkdir -p "$COMFY_DIR/.cache/triton" "$COMFY_DIR/.cache/torch_inductor"
+  COMPILE_CACHE_ENV=$(printf 'Environment=TRITON_CACHE_DIR=%s/.cache/triton\nEnvironment=TORCHINDUCTOR_CACHE_DIR=%s/.cache/torch_inductor' "$COMFY_DIR" "$COMFY_DIR")
+fi
+
 if [ "$USE_SYSTEMD" = "1" ]; then
   echo "    Setting up systemd services for auto-start on boot..."
   $SUDO tee /etc/systemd/system/comfyui.service >/dev/null <<EOF
@@ -502,6 +574,7 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 WorkingDirectory=${COMFY_DIR}
+${COMPILE_CACHE_ENV}
 ExecStart=${COMFY_DIR}/.venv/bin/python main.py ${COMFY_LAUNCH_ARGS}
 Restart=always
 RestartSec=5
@@ -543,6 +616,10 @@ EOF
 else
   echo "    Starting via nohup (systemd not active or disabled)..."
   cd "$COMFY_DIR"
+  if [ "$ENABLE_COMPILE_CACHE" = "1" ]; then
+    export TRITON_CACHE_DIR="$COMFY_DIR/.cache/triton"
+    export TORCHINDUCTOR_CACHE_DIR="$COMFY_DIR/.cache/torch_inductor"
+  fi
   # shellcheck disable=SC2086
   nohup "$COMFY_DIR/.venv/bin/python" main.py $COMFY_LAUNCH_ARGS \
     > "$COMFY_DIR/comfyui.log" 2>&1 &
