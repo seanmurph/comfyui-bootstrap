@@ -10,11 +10,13 @@ PORT="${PORT:-8188}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu130}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}" # Set to 0 to disable Cloudflare Quick Tunnel
 ENABLE_SYSTEMD="${ENABLE_SYSTEMD:-1}"                     # Set to 1 to auto-start on boot (when systemd is available)
+HIGH_VRAM="${HIGH_VRAM:-0}"                               # Set to 1 (or pass --highvram) for --disable-dynamic-vram --highvram (e.g. RTX PRO 6000 96GB)
+COMFY_ARGS="${COMFY_ARGS:-}"                              # Optional extra flags passed to ComfyUI main.py
 INIT_PACKS="${INIT_PACKS:-}"                              # Comma-separated model packs from models.yaml
 MODELS_CONFIG="${MODELS_CONFIG:-}"                        # Optional path or URL to models.yaml
 CALLER_DIR="$(pwd)"
 
-# Parse optional CLI arguments (e.g. -init MOSS_image or --init MOSS_image,my_loras)
+# Parse optional CLI arguments (e.g. -init MOSS_image or --highvram)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -init|--init)
@@ -31,13 +33,18 @@ while [[ $# -gt 0 ]]; do
       MODELS_CONFIG="$2"
       shift 2
       ;;
+    -highvram|--highvram)
+      HIGH_VRAM=1
+      shift
+      ;;
     -h|--help)
       cat <<'USAGE'
-Usage: bootstrap_comfyui.sh [-init <pack1[,pack2]>] [--models-file <path|url>]
+Usage: bootstrap_comfyui.sh [-init <pack1[,pack2]>] [--models-file <path|url>] [--highvram]
 
 Options:
   -init, --init <packs>       Model pack(s) from models.yaml to download after install
   -m, --models-file <path>    Path or URL to models.yaml (defaults to ./models.yaml or $COMFY_DIR/models.yaml)
+  --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (recommended for 96GB+ GPUs like RTX PRO 6000)
   -h, --help                  Show this help message
 USAGE
       exit 0
@@ -48,6 +55,14 @@ USAGE
       ;;
   esac
 done
+
+COMFY_LAUNCH_ARGS="--listen 0.0.0.0 --port ${PORT}"
+if [ "$HIGH_VRAM" = "1" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram --highvram"
+fi
+if [ -n "$COMFY_ARGS" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} ${COMFY_ARGS}"
+fi
 
 # Use /workspace if available and writable, otherwise $HOME (e.g., /home/ubuntu)
 if [ -d "/workspace" ] && [ -w "/workspace" ]; then
@@ -487,7 +502,7 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 WorkingDirectory=${COMFY_DIR}
-ExecStart=${COMFY_DIR}/.venv/bin/python main.py --listen 0.0.0.0 --port ${PORT}
+ExecStart=${COMFY_DIR}/.venv/bin/python main.py ${COMFY_LAUNCH_ARGS}
 Restart=always
 RestartSec=5
 StandardOutput=append:${COMFY_DIR}/comfyui.log
@@ -498,7 +513,8 @@ WantedBy=multi-user.target
 EOF
 
   $SUDO systemctl daemon-reload
-  $SUDO systemctl enable --now comfyui
+  $SUDO systemctl enable comfyui
+  $SUDO systemctl restart comfyui
 
   if [ "$ENABLE_CLOUDFLARE_TUNNEL" = "1" ]; then
     $SUDO tee /etc/systemd/system/comfyui-tunnel.service >/dev/null <<EOF
@@ -527,7 +543,8 @@ EOF
 else
   echo "    Starting via nohup (systemd not active or disabled)..."
   cd "$COMFY_DIR"
-  nohup "$COMFY_DIR/.venv/bin/python" main.py --listen 0.0.0.0 --port "$PORT" \
+  # shellcheck disable=SC2086
+  nohup "$COMFY_DIR/.venv/bin/python" main.py $COMFY_LAUNCH_ARGS \
     > "$COMFY_DIR/comfyui.log" 2>&1 &
 
   if [ "$ENABLE_CLOUDFLARE_TUNNEL" = "1" ]; then
@@ -545,6 +562,7 @@ echo ""
 echo "=================================================================="
 echo " ComfyUI + ComfyUI-Manager is running!"
 echo " Config: $COMFY_DIR/user/__manager/config.ini (network_mode=personal_cloud)"
+echo " Args:   $COMFY_LAUNCH_ARGS"
 echo " Logs:   $COMFY_DIR/comfyui.log"
 if [ "$USE_SYSTEMD" = "1" ]; then
   echo " Mode:   systemd (auto-starts on reboot)"

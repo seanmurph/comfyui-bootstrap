@@ -66,6 +66,8 @@ cd comfyui-bootstrap
 | --- | --- | --- |
 | `ENABLE_CLOUDFLARE_TUNNEL` | `1` | Set to `0` to disable `cloudflared` and the Cloudflare Quick Tunnel |
 | `ENABLE_SYSTEMD` | `1` | Set to `0` to skip `systemd` services and run via `nohup` |
+| `HIGH_VRAM` | `0` | Set to `1` (or pass `--highvram`) to add `--disable-dynamic-vram --highvram` (best for 96 GB GPUs like RTX PRO 6000) |
+| `COMFY_ARGS` | *(empty)* | Extra CLI flags passed to ComfyUI `main.py` |
 | `PORT` | `8188` | Port ComfyUI listens on |
 | `TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu130` | PyTorch wheel index (CUDA 13.0 for Blackwell; override with e.g. `cu132` or `cu128` if needed) |
 | `BASE_DIR` | `/workspace` (if writable) else `$HOME` | Parent directory where `ComfyUI/` is installed |

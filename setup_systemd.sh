@@ -8,6 +8,16 @@ set -euo pipefail
 
 PORT="${PORT:-8188}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}"
+HIGH_VRAM="${HIGH_VRAM:-0}" # Set to 1 for --disable-dynamic-vram --highvram (e.g. RTX PRO 6000 96GB)
+COMFY_ARGS="${COMFY_ARGS:-}"
+
+COMFY_LAUNCH_ARGS="--listen 0.0.0.0 --port ${PORT}"
+if [ "$HIGH_VRAM" = "1" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram --highvram"
+fi
+if [ -n "$COMFY_ARGS" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} ${COMFY_ARGS}"
+fi
 
 if [ -d "/workspace/ComfyUI" ]; then
   COMFY_DIR="${COMFY_DIR:-/workspace/ComfyUI}"
@@ -37,7 +47,7 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 WorkingDirectory=${COMFY_DIR}
-ExecStart=${COMFY_DIR}/.venv/bin/python main.py --listen 0.0.0.0 --port ${PORT}
+ExecStart=${COMFY_DIR}/.venv/bin/python main.py ${COMFY_LAUNCH_ARGS}
 Restart=always
 RestartSec=5
 StandardOutput=append:${COMFY_DIR}/comfyui.log
@@ -49,7 +59,8 @@ EOF
 
 pkill -f "main.py.*--port ${PORT}" || true
 $SUDO systemctl daemon-reload
-$SUDO systemctl enable --now comfyui
+$SUDO systemctl enable comfyui
+$SUDO systemctl restart comfyui
 
 if [ "$ENABLE_CLOUDFLARE_TUNNEL" = "1" ]; then
   if ! command -v cloudflared >/dev/null 2>&1; then
