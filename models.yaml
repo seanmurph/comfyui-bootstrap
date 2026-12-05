@@ -17,6 +17,12 @@ MOSS_image:
   - url: https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors
     dest: vae
     filename: flux2-vae.safetensors
+  - url: https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_bf16.safetensors
+    dest: diffusion_models
+    filename: moss_image_base_bf16.safetensors
+  - url: https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_bf16.safetensors
+    dest: text_encoders
+    filename: qwen3.5_9b_bf16.safetensors
 
   # Example text encoder / diffusion model entries:
   # - url: https://huggingface.co/<org>/<repo>/resolve/main/qwen3.5_9b_bf16.safetensors
