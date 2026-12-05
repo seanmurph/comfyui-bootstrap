@@ -198,16 +198,48 @@ if [ "$ENABLE_SAGE_ATTENTION" = "1" ]; then
     uv pip install --python "$COMFY_DIR/.venv/bin/python" "$SAGE_WHEEL_URL" && SAGE_OK=1 || true
   else
     export PATH="/usr/local/cuda/bin:$PATH"
+    if ! command -v nvcc >/dev/null 2>&1; then
+      echo "    System nvcc not found; installing CUDA nvcc + cccl wheels into venv..."
+      uv pip install --python "$COMFY_DIR/.venv/bin/python" \
+        --extra-index-url "$TORCH_INDEX_URL" \
+        "cuda-toolkit[nvcc,cccl]" || \
+      uv pip install --python "$COMFY_DIR/.venv/bin/python" nvidia-cuda-nvcc nvidia-cuda-cccl || true
+
+      NVCC_BIN=$(find "$COMFY_DIR/.venv/lib" -name nvcc -type f 2>/dev/null | head -n1 || true)
+      if [ -n "$NVCC_BIN" ]; then
+        chmod +x "$NVCC_BIN" || true
+        export CUDA_HOME
+        CUDA_HOME="$(dirname "$(dirname "$NVCC_BIN")")"
+        export PATH="$(dirname "$NVCC_BIN"):$PATH"
+        echo "    Using venv nvcc at $NVCC_BIN (CUDA_HOME=$CUDA_HOME)"
+      fi
+    fi
+
     if command -v nvcc >/dev/null 2>&1; then
       export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-12.0}"
       export EXT_PARALLEL="${EXT_PARALLEL:-4}"
-      export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:---threads 8}"
       export MAX_JOBS="${MAX_JOBS:-8}"
+      SAGE_NVCC_FLAGS="--threads 8"
+      if [ -n "${CUDA_HOME:-}" ] && [ -d "$CUDA_HOME/include/cccl" ]; then
+        export CPATH="$CUDA_HOME/include/cccl:${CPATH:-}"
+        export CPLUS_INCLUDE_PATH="$CUDA_HOME/include/cccl:${CPLUS_INCLUDE_PATH:-}"
+        SAGE_NVCC_FLAGS="-I$CUDA_HOME/include/cccl ${SAGE_NVCC_FLAGS}"
+      fi
+      if [ -n "${CUDA_HOME:-}" ] && [ -d "$CUDA_HOME/lib" ] && [ ! -e "$CUDA_HOME/lib/libcudart.so" ]; then
+        CUDART_SO=$(find "$CUDA_HOME/lib" -maxdepth 1 -name 'libcudart.so.*' | head -n1 || true)
+        [ -n "$CUDART_SO" ] && ln -sf "$CUDART_SO" "$CUDA_HOME/lib/libcudart.so"
+      fi
+      export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-$SAGE_NVCC_FLAGS}"
+
       uv pip install --python "$COMFY_DIR/.venv/bin/python" ninja packaging
-      uv pip install --python "$COMFY_DIR/.venv/bin/python" --no-build-isolation \
-        "git+https://github.com/thu-ml/SageAttention.git" && SAGE_OK=1 || true
+      rm -rf /tmp/SageAttention
+      git clone --depth 1 --single-branch https://github.com/thu-ml/SageAttention.git /tmp/SageAttention
+      # PyTorch 2.14+ requires C++20; SageAttention's setup.py still specifies C++17
+      sed -i 's/-std=c++17/-std=c++20/g' /tmp/SageAttention/setup.py
+      uv pip install --python "$COMFY_DIR/.venv/bin/python" --no-build-isolation /tmp/SageAttention && SAGE_OK=1 || true
+      rm -rf /tmp/SageAttention
     else
-      echo "    Warning: nvcc not found; skipping SageAttention source build (set SAGE_WHEEL_URL to install a prebuilt wheel)." >&2
+      echo "    Warning: nvcc still not found; skipping SageAttention build (set SAGE_WHEEL_URL to install a prebuilt wheel)." >&2
     fi
   fi
 
