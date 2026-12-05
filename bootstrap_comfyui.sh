@@ -10,6 +10,44 @@ PORT="${PORT:-8188}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu130}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}" # Set to 0 to disable Cloudflare Quick Tunnel
 ENABLE_SYSTEMD="${ENABLE_SYSTEMD:-1}"                     # Set to 1 to auto-start on boot (when systemd is available)
+INIT_PACKS="${INIT_PACKS:-}"                              # Comma-separated model packs from models.yaml
+MODELS_CONFIG="${MODELS_CONFIG:-}"                        # Optional path or URL to models.yaml
+CALLER_DIR="$(pwd)"
+
+# Parse optional CLI arguments (e.g. -init MOSS_image or --init MOSS_image,my_loras)
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -init|--init)
+      [[ $# -lt 2 ]] && { echo "Error: $1 requires a pack name (e.g. -init MOSS_image)." >&2; exit 1; }
+      if [ -n "$INIT_PACKS" ]; then
+        INIT_PACKS="${INIT_PACKS},$2"
+      else
+        INIT_PACKS="$2"
+      fi
+      shift 2
+      ;;
+    --models-file|-m)
+      [[ $# -lt 2 ]] && { echo "Error: $1 requires a path or URL to models.yaml." >&2; exit 1; }
+      MODELS_CONFIG="$2"
+      shift 2
+      ;;
+    -h|--help)
+      cat <<'USAGE'
+Usage: bootstrap_comfyui.sh [-init <pack1[,pack2]>] [--models-file <path|url>]
+
+Options:
+  -init, --init <packs>       Model pack(s) from models.yaml to download after install
+  -m, --models-file <path>    Path or URL to models.yaml (defaults to ./models.yaml or $COMFY_DIR/models.yaml)
+  -h, --help                  Show this help message
+USAGE
+      exit 0
+      ;;
+    *)
+      echo "Error: Unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
 
 # Use /workspace if available and writable, otherwise $HOME (e.g., /home/ubuntu)
 if [ -d "/workspace" ] && [ -w "/workspace" ]; then
@@ -102,7 +140,7 @@ else
   git -C "$CIVIT_AUTO_DL_DIR" pull --ff-only || true
 fi
 
-# Set network_mode = personal_cloud in $COMFY_DIR/user/__manager/config.ini
+# Setup config 
 "$COMFY_DIR/.venv/bin/python" - <<'EOF'
 import configparser
 import os
@@ -118,6 +156,7 @@ if "default" not in cp:
     cp["default"] = {}
 
 cp["default"]["network_mode"] = "personal_cloud"
+cp["default"]["allow_flagged_nodepack_install"] = "true"
 
 with open(cfg_path, "w") as f:
     cp.write(f)
@@ -214,6 +253,202 @@ ARIA_OPTS=(
 aria2c "${ARIA_OPTS[@]}" "$FINAL_URL"
 EOF
 $SUDO chmod +x /usr/local/bin/civitdl
+
+$SUDO tee /usr/local/bin/comfy-models >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -d "/workspace/ComfyUI" ]; then
+  COMFY_DIR="${COMFY_DIR:-/workspace/ComfyUI}"
+else
+  COMFY_DIR="${COMFY_DIR:-$HOME/ComfyUI}"
+fi
+
+PYTHON_BIN="$COMFY_DIR/.venv/bin/python"
+if [ ! -x "$PYTHON_BIN" ]; then
+  PYTHON_BIN="$(command -v python3)"
+fi
+
+exec "$PYTHON_BIN" - "$@" <<'PYEOF'
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+try:
+    import yaml
+except ImportError:
+    print("Error: PyYAML is required (run inside ComfyUI's venv or install pyyaml).", file=sys.stderr)
+    sys.exit(1)
+
+def resolve_comfy_dir() -> str:
+    env_dir = os.environ.get("COMFY_DIR")
+    if env_dir:
+        return os.path.expanduser(env_dir)
+    if os.path.isdir("/workspace/ComfyUI"):
+        return "/workspace/ComfyUI"
+    return os.path.expanduser("~/ComfyUI")
+
+def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
+    candidates = []
+    if config_arg:
+        candidates.append(config_arg)
+    if os.environ.get("MODELS_CONFIG"):
+        candidates.append(os.environ["MODELS_CONFIG"])
+    candidates.extend([
+        os.path.join(os.getcwd(), "models.yaml"),
+        os.path.join(comfy_dir, "models.yaml"),
+    ])
+
+    source = None
+    for c in candidates:
+        if c.startswith(("http://", "https://")) or os.path.isfile(c):
+            source = c
+            break
+
+    if not source:
+        print("Error: Could not find models.yaml.", file=sys.stderr)
+        print("Looked in: " + ", ".join(candidates), file=sys.stderr)
+        sys.exit(1)
+
+    if source.startswith(("http://", "https://")):
+        headers = {}
+        gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if gh_token and "githubusercontent.com" in source:
+            headers["Authorization"] = f"Bearer {gh_token}"
+        req = urllib.request.Request(source, headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+        data = yaml.safe_load(raw) or {}
+    else:
+        with open(source, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+
+    if not isinstance(data, dict):
+        print(f"Error: Expected a top-level YAML mapping of packs in {source}.", file=sys.stderr)
+        sys.exit(1)
+
+    return data, source
+
+def normalize_hf_url(url: str) -> str:
+    if "huggingface.co/" in url and "/blob/" in url:
+        return url.replace("/blob/", "/resolve/", 1)
+    return url
+
+def download_item(item: dict, comfy_dir: str, dry_run: bool = False) -> None:
+    url = item.get("url")
+    dest = item.get("dest")
+    filename = item.get("filename") or item.get("out") or ""
+
+    if not url or not dest:
+        raise ValueError(f"Each entry must have 'url' and 'dest': {item}")
+
+    dest_dir = dest if os.path.isabs(dest) else os.path.join(comfy_dir, "models", dest)
+
+    if filename:
+        target_path = os.path.join(dest_dir, filename)
+        aria_ctrl = target_path + ".aria2"
+        if os.path.isfile(target_path) and not os.path.exists(aria_ctrl):
+            print(f"  [skip] Already exists: {target_path}")
+            return
+
+    is_civitai = "civitai.com" in url
+    is_hf = "huggingface.co" in url
+    if is_hf:
+        url = normalize_hf_url(url)
+
+    label = filename or url.split("?")[0].rstrip("/").split("/")[-1]
+    source_tag = "civitai" if is_civitai else ("huggingface" if is_hf else "direct")
+    print(f"  [pull:{source_tag}] {label} -> {dest_dir}")
+
+    if dry_run:
+        return
+
+    os.makedirs(dest_dir, exist_ok=True)
+
+    if is_civitai:
+        civitdl_bin = shutil.which("civitdl")
+        if not civitdl_bin:
+            raise RuntimeError("'civitdl' not found on PATH.")
+        cmd = [civitdl_bin, "-d", dest_dir, url]
+        if filename:
+            cmd.append(filename)
+    else:
+        aria2c_bin = shutil.which("aria2c")
+        if not aria2c_bin:
+            raise RuntimeError("'aria2c' not found on PATH.")
+        cmd = [
+            aria2c_bin,
+            "-c", "-x16", "-s16", "-k1M", "-j1",
+            "--file-allocation=none",
+            "--summary-interval=0",
+            "--content-disposition=true",
+            "-d", dest_dir,
+        ]
+        if filename:
+            cmd.extend(["-o", filename])
+        hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+        if is_hf and hf_token:
+            cmd.append(f"--header=Authorization: Bearer {hf_token}")
+        cmd.append(url)
+
+    subprocess.run(cmd, check=True)
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="comfy-models")
+    parser.add_argument("-c", "--config", help="Path or URL to models.yaml")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="List available model packs")
+    pull_p = sub.add_parser("pull", help="Download one or more model packs")
+    pull_p.add_argument("packs", nargs="+", help="Pack name(s)")
+    pull_p.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args()
+    comfy_dir = resolve_comfy_dir()
+    data, source = load_config(args.config, comfy_dir)
+
+    if args.command == "list":
+        print(f"Config: {source}")
+        for name, items in data.items():
+            count = len(items) if isinstance(items, list) else 0
+            print(f"  - {name} ({count} file{'s' if count != 1 else ''})")
+        return
+
+    requested: list[str] = []
+    for raw in args.packs:
+        for part in raw.split(","):
+            part = part.strip()
+            if part:
+                requested.append(part)
+
+    missing = [p for p in requested if p not in data]
+    if missing:
+        print(f"Error: Unknown pack(s): {', '.join(missing)}", file=sys.stderr)
+        print(f"Available packs in {source}: {', '.join(data.keys())}", file=sys.stderr)
+        sys.exit(1)
+
+    for pack in requested:
+        items = data.get(pack) or []
+        print(f"==> Pulling pack '{pack}' ({len(items)} item(s)) from {source}...")
+        for item in items:
+            download_item(item, comfy_dir, dry_run=args.dry_run)
+
+    print("==> All requested model packs finished.")
+
+if __name__ == "__main__":
+    main()
+PYEOF
+EOF
+$SUDO chmod +x /usr/local/bin/comfy-models
+
+# Persist models.yaml into $COMFY_DIR/models.yaml if present alongside the script
+if [ -n "$MODELS_CONFIG" ] && [ -f "$MODELS_CONFIG" ]; then
+  cp "$MODELS_CONFIG" "$COMFY_DIR/models.yaml"
+elif [ -f "$CALLER_DIR/models.yaml" ]; then
+  cp "$CALLER_DIR/models.yaml" "$COMFY_DIR/models.yaml"
+fi
 
 if [ "$ENABLE_CLOUDFLARE_TUNNEL" = "1" ] && ! command -v cloudflared >/dev/null 2>&1; then
   echo "    Installing cloudflared..."
@@ -329,3 +564,16 @@ if [ -n "${TUNNEL_URL:-}" ]; then
   echo "     (Run 'comfy-url' anytime to retrieve the current tunnel URL)"
 fi
 echo "=================================================================="
+
+# Pull any requested model packs after ComfyUI is already up and reachable
+if [ -n "$INIT_PACKS" ]; then
+  echo ""
+  echo "==> Downloading initial model pack(s): $INIT_PACKS"
+  PULL_ARGS=()
+  if [ -n "$MODELS_CONFIG" ]; then
+    PULL_ARGS+=(--config "$MODELS_CONFIG")
+  elif [ -f "$COMFY_DIR/models.yaml" ]; then
+    PULL_ARGS+=(--config "$COMFY_DIR/models.yaml")
+  fi
+  comfy-models "${PULL_ARGS[@]}" pull "$INIT_PACKS"
+fi

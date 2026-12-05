@@ -1,0 +1,33 @@
+# ==============================================================================
+# ComfyUI Model Packs (used by `bootstrap_comfyui.sh -init <pack>` & `comfy-models`)
+#
+# Structure:
+#   <pack_name>:
+#     - url: <HuggingFace, CivitAI, or direct URL>
+#       dest: <subfolder under ComfyUI/models/, e.g. checkpoints, loras, vae, text_encoders, diffusion_models>
+#       filename: <optional output filename; auto-detected if omitted>
+#
+# Auth env vars (optional, only needed for gated/private models):
+#   CF_API_KEY  - CivitAI API key (used automatically for civitai.com URLs)
+#   HF_TOKEN    - Hugging Face token (used automatically for huggingface.co URLs)
+# ==============================================================================
+
+MOSS_image:
+  # Replace/add your actual MOSS Image model URLs below:
+  - url: https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors
+    dest: vae
+    filename: flux2-vae.safetensors
+
+  # Example text encoder / diffusion model entries:
+  # - url: https://huggingface.co/<org>/<repo>/resolve/main/qwen3.5_9b_bf16.safetensors
+  #   dest: text_encoders
+  #   filename: qwen3.5_9b_bf16.safetensors
+  # - url: https://huggingface.co/<org>/<repo>/resolve/main/moss_image.safetensors
+  #   dest: diffusion_models
+  #   filename: moss_image.safetensors
+
+# Example CivitAI pack:
+# my_loras:
+#   - url: https://civitai.com/api/download/models/123456
+#     dest: loras
+#     filename: my_style_lora.safetensors

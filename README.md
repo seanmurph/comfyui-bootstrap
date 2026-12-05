@@ -21,7 +21,9 @@ Self-contained bootstrap scripts for provisioning **ComfyUI + ComfyUI-Manager + 
 
 | File | Purpose |
 | --- | --- |
-| `bootstrap_comfyui.sh` | All-in-one setup script (installs everything, configures `systemd`, and installs `comfy-url` & `civitdl`) |
+| `bootstrap_comfyui.sh` | All-in-one setup script (installs everything, configures `systemd`, and installs `comfy-url`, `civitdl`, & `comfy-models`) |
+| `models.yaml` | Declarative model packs (Hugging Face, CivitAI, or direct URLs) pulled via `-init <pack>` or `comfy-models` |
+| `comfy-models` | Standalone CLI to list/pull model packs from `models.yaml` |
 | `civitdl` | Standalone CivitAI downloader (`curl` redirect/auth resolver + multi-connection `aria2c`) |
 | `comfy-url` | Standalone copy of the helper installed to `/usr/local/bin/comfy-url` |
 | `setup_systemd.sh` | Standalone script to add `systemd` auto-start services to an already-provisioned instance |
@@ -67,6 +69,53 @@ cd comfyui-bootstrap
 | `PORT` | `8188` | Port ComfyUI listens on |
 | `TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu130` | PyTorch wheel index (CUDA 13.0 for Blackwell; override with e.g. `cu132` or `cu128` if needed) |
 | `BASE_DIR` | `/workspace` (if writable) else `$HOME` | Parent directory where `ComfyUI/` is installed |
+| `INIT_PACKS` | *(empty)* | Comma-separated pack name(s) from `models.yaml` to pull after install (same as `-init <pack>`) |
+| `MODELS_CONFIG` | `./models.yaml` or `$COMFY_DIR/models.yaml` | Local path or URL to `models.yaml` |
+| `CF_API_KEY` | *(empty)* | CivitAI API key (auto-used for `civitai.com` URLs) |
+| `HF_TOKEN` | *(empty)* | Hugging Face token (auto-used for gated `huggingface.co` URLs) |
+
+---
+
+## Declarative Model Packs (`models.yaml` & `comfy-models`)
+
+Define reusable model packs in `models.yaml` — each entry specifies `url`, `dest` (relative to `ComfyUI/models/`), and optional `filename`:
+
+```yaml
+MOSS_image:
+  - url: https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors
+    dest: vae
+    filename: flux2-vae.safetensors
+  - url: https://civitai.com/api/download/models/123456
+    dest: loras
+    filename: my_style_lora.safetensors
+```
+
+- **CivitAI URLs** automatically route through `civitdl` (using `CF_API_KEY`).
+- **Hugging Face URLs** automatically rewrite `/blob/` → `/resolve/` and use `HF_TOKEN` if set.
+- **Already-downloaded files** are skipped automatically; partial downloads resume via `aria2c -c`.
+
+### Pull packs during bootstrap
+
+```bash
+# From a cloned repo on the instance:
+CF_API_KEY="..." HF_TOKEN="..." ./bootstrap_comfyui.sh -init MOSS_image
+
+# Pull multiple packs at once:
+./bootstrap_comfyui.sh -init MOSS_image,my_loras
+
+# Or while streaming over SSH (pointing to your raw models.yaml URL with GH_TOKEN):
+ssh ubuntu@<INSTANCE_IP> \
+  'GH_TOKEN="<PAT>" CF_API_KEY="..." HF_TOKEN="..." bash -s -- -init MOSS_image --models-file https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/models.yaml' \
+  < bootstrap_comfyui.sh
+```
+
+### Pull packs anytime later on the instance
+
+```bash
+comfy-models list
+comfy-models pull --dry-run MOSS_image
+comfy-models pull MOSS_image
+```
 
 Example with custom CUDA version:
 
