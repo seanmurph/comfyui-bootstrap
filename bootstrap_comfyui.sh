@@ -20,9 +20,11 @@ BLOCK_XFORMERS="${BLOCK_XFORMERS:-0}"                     # Set to 1 (or pass --
 COMFY_ARGS="${COMFY_ARGS:-}"                              # Optional extra flags passed to ComfyUI main.py
 INIT_PACKS="${INIT_PACKS:-}"                              # Comma-separated model packs from models.yaml
 MODELS_CONFIG="${MODELS_CONFIG:-}"                        # Optional path or URL to models.yaml
+INIT_NODES="${INIT_NODES:-}"                              # Comma-separated custom node packs from nodes.yaml
+NODES_CONFIG="${NODES_CONFIG:-}"                          # Optional path or URL to nodes.yaml
 CALLER_DIR="$(pwd)"
 
-# Parse optional CLI arguments (e.g. -init MOSS_image --highvram --fast --sage-attention)
+# Parse optional CLI arguments (e.g. -init MOSS_image --nodes default --highvram --fast)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -init|--init)
@@ -37,6 +39,20 @@ while [[ $# -gt 0 ]]; do
     --models-file|-m)
       [[ $# -lt 2 ]] && { echo "Error: $1 requires a path or URL to models.yaml." >&2; exit 1; }
       MODELS_CONFIG="$2"
+      shift 2
+      ;;
+    -nodes|--nodes)
+      [[ $# -lt 2 ]] && { echo "Error: $1 requires a node pack name (e.g. --nodes default)." >&2; exit 1; }
+      if [ -n "$INIT_NODES" ]; then
+        INIT_NODES="${INIT_NODES},$2"
+      else
+        INIT_NODES="$2"
+      fi
+      shift 2
+      ;;
+    --nodes-file|-n)
+      [[ $# -lt 2 ]] && { echo "Error: $1 requires a path or URL to nodes.yaml." >&2; exit 1; }
+      NODES_CONFIG="$2"
       shift 2
       ;;
     -highvram|--highvram)
@@ -66,6 +82,8 @@ Usage: bootstrap_comfyui.sh [options]
 Options:
   -init, --init <packs>       Model pack(s) from models.yaml to download after install
   -m, --models-file <path>    Path or URL to models.yaml (defaults to ./models.yaml or $COMFY_DIR/models.yaml)
+  -nodes, --nodes <packs>     Custom node pack(s) from nodes.yaml to install before starting ComfyUI
+  -n, --nodes-file <path>     Path or URL to nodes.yaml (defaults to ./nodes.yaml or $COMFY_DIR/nodes.yaml)
   --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (96GB+ GPUs like RTX PRO 6000)
   --sage-attention            Install SageAttention 2+ (sm_120) and pass --use-sage-attention
   --fast                      Pass --fast fp16_accumulation (override via FAST_FLAGS)
@@ -524,11 +542,262 @@ PYEOF
 EOF
 $SUDO chmod +x /usr/local/bin/comfy-models
 
-# Persist models.yaml into $COMFY_DIR/models.yaml if present alongside the script
+# Persist models.yaml and nodes.yaml into $COMFY_DIR/ if present alongside the script
 if [ -n "$MODELS_CONFIG" ] && [ -f "$MODELS_CONFIG" ]; then
   cp "$MODELS_CONFIG" "$COMFY_DIR/models.yaml"
 elif [ -f "$CALLER_DIR/models.yaml" ]; then
   cp "$CALLER_DIR/models.yaml" "$COMFY_DIR/models.yaml"
+fi
+
+if [ -n "$NODES_CONFIG" ] && [ -f "$NODES_CONFIG" ]; then
+  cp "$NODES_CONFIG" "$COMFY_DIR/nodes.yaml"
+elif [ -f "$CALLER_DIR/nodes.yaml" ]; then
+  cp "$CALLER_DIR/nodes.yaml" "$COMFY_DIR/nodes.yaml"
+fi
+
+$SUDO tee /usr/local/bin/comfy-nodes >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -d "/workspace/ComfyUI" ]; then
+  COMFY_DIR="${COMFY_DIR:-/workspace/ComfyUI}"
+else
+  COMFY_DIR="${COMFY_DIR:-$HOME/ComfyUI}"
+fi
+
+PYTHON_BIN="$COMFY_DIR/.venv/bin/python"
+if [ ! -x "$PYTHON_BIN" ]; then
+  PYTHON_BIN="$(command -v python3)"
+fi
+
+exec "$PYTHON_BIN" - "$@" <<'PYEOF'
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+try:
+    import yaml
+except ImportError:
+    print("Error: PyYAML is required (run inside ComfyUI's venv or install pyyaml).", file=sys.stderr)
+    sys.exit(1)
+
+def resolve_comfy_dir() -> str:
+    env_dir = os.environ.get("COMFY_DIR")
+    if env_dir:
+        return os.path.expanduser(env_dir)
+    if os.path.isdir("/workspace/ComfyUI"):
+        return "/workspace/ComfyUI"
+    return os.path.expanduser("~/ComfyUI")
+
+def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
+    candidates = []
+    if config_arg:
+        candidates.append(config_arg)
+    if os.environ.get("NODES_CONFIG"):
+        candidates.append(os.environ["NODES_CONFIG"])
+    candidates.extend([
+        os.path.join(os.getcwd(), "nodes.yaml"),
+        os.path.join(comfy_dir, "nodes.yaml"),
+    ])
+
+    source = None
+    for c in candidates:
+        if c.startswith(("http://", "https://")) or os.path.isfile(c):
+            source = c
+            break
+
+    if not source:
+        print("Error: Could not find nodes.yaml.", file=sys.stderr)
+        print("Looked in: " + ", ".join(candidates), file=sys.stderr)
+        sys.exit(1)
+
+    if source.startswith(("http://", "https://")):
+        headers = {}
+        gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if gh_token and "githubusercontent.com" in source:
+            headers["Authorization"] = f"Bearer {gh_token}"
+        req = urllib.request.Request(source, headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+        data = yaml.safe_load(raw) or {}
+    else:
+        with open(source, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+
+    if not isinstance(data, dict):
+        print(f"Error: Expected a top-level YAML mapping of packs in {source}.", file=sys.stderr)
+        sys.exit(1)
+
+    return data, source
+
+def resolve_registry_id(node_id: str) -> str:
+    api_url = f"https://api.comfy.org/nodes/{node_id}"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "comfy-nodes/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"ComfyUI Registry lookup failed for '{node_id}' (HTTP {e.code}).") from e
+    except Exception as e:
+        raise RuntimeError(f"ComfyUI Registry lookup failed for '{node_id}': {e}") from e
+
+    repo = payload.get("repository") or payload.get("github_url") or ""
+    if not repo:
+        raise RuntimeError(f"No repository URL found in ComfyUI Registry for '{node_id}'.")
+    return repo
+
+def normalize_entry(entry) -> dict:
+    if isinstance(entry, str):
+        s = entry.strip()
+        if s.startswith(("http://", "https://", "git@")):
+            return {"url": s, "run_install_py": True}
+        return {"registry": s, "run_install_py": True}
+    if isinstance(entry, dict):
+        out = dict(entry)
+        out.setdefault("run_install_py", True)
+        return out
+    raise ValueError(f"Invalid node entry in nodes.yaml: {entry}")
+
+def install_node(entry, comfy_dir: str, dry_run: bool = False) -> None:
+    spec = normalize_entry(entry)
+    url = spec.get("url")
+    registry_id = spec.get("registry") or spec.get("id")
+
+    if not url and registry_id:
+        print(f"  [registry] Resolving '{registry_id}' via api.comfy.org...")
+        if dry_run:
+            print(f"  [dry-run] Would resolve and install registry node '{registry_id}'")
+            return
+        url = resolve_registry_id(registry_id)
+
+    if not url:
+        raise ValueError(f"Node entry missing 'url' or registry ID: {entry}")
+
+    clean_url = url.rstrip("/")
+    repo_name = spec.get("name") or clean_url.split("/")[-1]
+    if repo_name.endswith(".git"):
+        repo_name = repo_name[:-4]
+
+    custom_nodes_dir = os.path.join(comfy_dir, "custom_nodes")
+    target_dir = os.path.join(custom_nodes_dir, repo_name)
+    print(f"  [node] {repo_name} ({clean_url})")
+
+    if dry_run:
+        return
+
+    os.makedirs(custom_nodes_dir, exist_ok=True)
+
+    if os.path.isdir(os.path.join(target_dir, ".git")):
+        print("         Already cloned; pulling latest...")
+        subprocess.run(["git", "-C", target_dir, "pull", "--ff-only"], check=False)
+    else:
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--single-branch", clean_url, target_dir],
+            check=True,
+        )
+
+    venv_python = os.path.join(comfy_dir, ".venv", "bin", "python")
+    if not os.path.isfile(venv_python):
+        venv_python = sys.executable
+
+    req_file = os.path.join(target_dir, "requirements.txt")
+    if os.path.isfile(req_file):
+        print("         Installing requirements.txt...")
+        uv_bin = shutil.which("uv")
+        torch_index = os.environ.get("TORCH_INDEX_URL", "https://download.pytorch.org/whl/cu130")
+        if uv_bin:
+            subprocess.run(
+                [uv_bin, "pip", "install", "--python", venv_python, "--extra-index-url", torch_index, "-r", req_file],
+                check=True,
+            )
+        else:
+            subprocess.run(
+                [venv_python, "-m", "pip", "install", "--extra-index-url", torch_index, "-r", req_file],
+                check=True,
+            )
+
+    install_py = os.path.join(target_dir, "install.py")
+    if spec.get("run_install_py", True) and os.path.isfile(install_py):
+        print("         Running install.py...")
+        subprocess.run([venv_python, install_py], cwd=target_dir, check=True)
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="comfy-nodes")
+    parser.add_argument("-c", "--config", help="Path or URL to nodes.yaml")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="List available custom node packs")
+    inst_p = sub.add_parser("install", help="Install one or more packs or GitHub URLs")
+    inst_p.add_argument("targets", nargs="+")
+    inst_p.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args()
+    comfy_dir = resolve_comfy_dir()
+
+    if args.command == "list":
+        data, source = load_config(args.config, comfy_dir)
+        print(f"Config: {source}")
+        for name, items in data.items():
+            count = len(items) if isinstance(items, list) else 0
+            print(f"  - {name} ({count} node{'s' if count != 1 else ''})")
+        return
+
+    requested: list[str] = []
+    for raw in args.targets:
+        for part in raw.split(","):
+            part = part.strip()
+            if part:
+                requested.append(part)
+
+    if all(t.startswith(("http://", "https://", "git@")) for t in requested):
+        for url in requested:
+            install_node(url, comfy_dir, dry_run=args.dry_run)
+        print("==> Custom node installation finished.")
+        return
+
+    data, source = load_config(args.config, comfy_dir)
+
+    for target in requested:
+        if target in data:
+            items = data.get(target) or []
+            print(f"==> Installing node pack '{target}' ({len(items)} node(s)) from {source}...")
+            for item in items:
+                install_node(item, comfy_dir, dry_run=args.dry_run)
+        elif target.startswith(("http://", "https://", "git@")):
+            install_node(target, comfy_dir, dry_run=args.dry_run)
+        else:
+            print(f"Error: Unknown node pack '{target}'.", file=sys.stderr)
+            print(f"Available packs in {source}: {', '.join(data.keys())}", file=sys.stderr)
+            sys.exit(1)
+
+    print("==> All requested custom nodes installed.")
+
+if __name__ == "__main__":
+    main()
+PYEOF
+EOF
+$SUDO chmod +x /usr/local/bin/comfy-nodes
+
+# Install any requested custom node packs before starting ComfyUI
+if [ -n "$INIT_NODES" ]; then
+  echo "==> Installing optional custom node pack(s): $INIT_NODES"
+  NODE_ARGS=()
+  if [ -n "$NODES_CONFIG" ]; then
+    NODE_ARGS+=(--config "$NODES_CONFIG")
+  elif [ -f "$COMFY_DIR/nodes.yaml" ]; then
+    NODE_ARGS+=(--config "$COMFY_DIR/nodes.yaml")
+  fi
+  TORCH_INDEX_URL="$TORCH_INDEX_URL" comfy-nodes "${NODE_ARGS[@]}" install "$INIT_NODES"
+
+  # Re-verify xformers didn't sneak in via a custom node's requirements.txt
+  if [ "$BLOCK_XFORMERS" = "1" ] && "$COMFY_DIR/.venv/bin/python" -c "import xformers" >/dev/null 2>&1; then
+    echo "    Removing xformers pulled in by custom nodes (--no-xformers)..."
+    uv pip uninstall --python "$COMFY_DIR/.venv/bin/python" xformers || true
+  fi
 fi
 
 if [ "$ENABLE_CLOUDFLARE_TUNNEL" = "1" ] && ! command -v cloudflared >/dev/null 2>&1; then

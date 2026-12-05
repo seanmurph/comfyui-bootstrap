@@ -1,0 +1,29 @@
+# ==============================================================================
+# ComfyUI Custom Node Packs (used by `bootstrap_comfyui.sh --nodes <pack>` & `comfy-nodes`)
+#
+# Each entry can be:
+#   - A GitHub repo URL (shallow-cloned into ComfyUI/custom_nodes/<repo>)
+#   - A ComfyUI Registry node ID (resolved via https://api.comfy.org/nodes/<id>)
+#   - A mapping with optional fields: { url: ..., name: ..., run_install_py: true }
+#
+# Note: ComfyUI-Manager and comfyui-civit-auto-dl are always installed by bootstrap.
+# ==============================================================================
+
+default:
+  - https://github.com/ltdrdata/ComfyUI-Impact-Pack
+  - https://github.com/ltdrdata/ComfyUI-Impact-Subpack
+  - https://github.com/chflame163/ComfyUI_LayerStyle
+  - https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
+  - https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit
+  - https://github.com/cubiq/ComfyUI_essentials
+
+# Optional smaller packs (can be combined, e.g. --nodes moss,upscale):
+moss:
+  - https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit
+
+upscale:
+  - https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
+
+impact:
+  - https://github.com/ltdrdata/ComfyUI-Impact-Pack
+  - https://github.com/ltdrdata/ComfyUI-Impact-Subpack

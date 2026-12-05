@@ -21,9 +21,11 @@ Self-contained bootstrap scripts for provisioning **ComfyUI + ComfyUI-Manager + 
 
 | File | Purpose |
 | --- | --- |
-| `bootstrap_comfyui.sh` | All-in-one setup script (installs everything, configures `systemd`, and installs `comfy-url`, `civitdl`, & `comfy-models`) |
+| `bootstrap_comfyui.sh` | All-in-one setup script (installs everything, configures `systemd`, and installs `comfy-url`, `civitdl`, `comfy-models`, & `comfy-nodes`) |
 | `models.yaml` | Declarative model packs (Hugging Face, CivitAI, or direct URLs) pulled via `-init <pack>` or `comfy-models` |
 | `comfy-models` | Standalone CLI to list/pull model packs from `models.yaml` |
+| `nodes.yaml` | Declarative custom node packs (GitHub URLs or ComfyUI Registry IDs) installed via `--nodes <pack>` or `comfy-nodes` |
+| `comfy-nodes` | Standalone CLI to list/install custom node packs from `nodes.yaml` |
 | `civitdl` | Standalone CivitAI downloader (`curl` redirect/auth resolver + multi-connection `aria2c`) |
 | `comfy-url` | Standalone copy of the helper installed to `/usr/local/bin/comfy-url` |
 | `setup_systemd.sh` | Standalone script to add `systemd` auto-start services to an already-provisioned instance |
@@ -78,6 +80,8 @@ cd comfyui-bootstrap
 | `BASE_DIR` | `/workspace` (if writable) else `$HOME` | Parent directory where `ComfyUI/` is installed |
 | `INIT_PACKS` | *(empty)* | Comma-separated pack name(s) from `models.yaml` to pull after install (same as `-init <pack>`) |
 | `MODELS_CONFIG` | `./models.yaml` or `$COMFY_DIR/models.yaml` | Local path or URL to `models.yaml` |
+| `INIT_NODES` | *(empty)* | Comma-separated custom node pack name(s) from `nodes.yaml` to install before starting ComfyUI (same as `--nodes <pack>`) |
+| `NODES_CONFIG` | `./nodes.yaml` or `$COMFY_DIR/nodes.yaml` | Local path or URL to `nodes.yaml` |
 | `CF_API_KEY` | *(empty)* | CivitAI API key (auto-used for `civitai.com` URLs) |
 | `HF_TOKEN` | *(empty)* | Hugging Face token (auto-used for gated `huggingface.co` URLs) |
 
@@ -122,6 +126,46 @@ ssh ubuntu@<INSTANCE_IP> \
 comfy-models list
 comfy-models pull --dry-run MOSS_image
 comfy-models pull MOSS_image
+```
+
+---
+
+## Declarative Custom Node Packs (`nodes.yaml` & `comfy-nodes`)
+
+`ComfyUI-Manager` and `comfyui-civit-auto-dl` are always installed automatically. For optional custom nodes, list either **GitHub URLs** or **ComfyUI Registry IDs** in `nodes.yaml`:
+
+```yaml
+default:
+  - https://github.com/ltdrdata/ComfyUI-Impact-Pack
+  - https://github.com/ltdrdata/ComfyUI-Impact-Subpack
+  - https://github.com/chflame163/ComfyUI_LayerStyle
+  - https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
+  - https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit
+  - https://github.com/cubiq/ComfyUI_essentials
+```
+
+- **GitHub URLs** are shallow-cloned into `ComfyUI/custom_nodes/`, their `requirements.txt` is installed via `uv` (preserving PyTorch `cu130`), and `install.py` is run when present.
+- **ComfyUI Registry IDs** (plain names without `https://`) are automatically resolved via `https://api.comfy.org/nodes/<id>`.
+
+### Install node packs during bootstrap
+
+```bash
+# From a cloned repo:
+./bootstrap_comfyui.sh --nodes default -init MOSS_image
+
+# Or piped via curl:
+curl -fsSL "https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/bootstrap_comfyui.sh?$(date +%s)" \
+  | bash -s -- --nodes default \
+      --nodes-file https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/nodes.yaml
+```
+
+### Install node packs anytime later on the instance
+
+```bash
+comfy-nodes list
+comfy-nodes install --dry-run default
+comfy-nodes install default
+sudo systemctl restart comfyui
 ```
 
 Example with custom CUDA version:
