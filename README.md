@@ -82,8 +82,8 @@ cd comfyui-bootstrap
 | `MODELS_CONFIG` | `./models.yaml` or `$COMFY_DIR/models.yaml` | Local path or URL to `models.yaml` |
 | `INIT_NODES` | *(empty)* | Comma-separated custom node pack name(s) from `nodes.yaml` to install before starting ComfyUI (same as `--nodes <pack>`) |
 | `NODES_CONFIG` | `./nodes.yaml` or `$COMFY_DIR/nodes.yaml` | Local path or URL to `nodes.yaml` |
-| `CF_API_KEY` | *(empty)* | CivitAI API key (auto-used for `civitai.com` URLs) |
-| `HF_TOKEN` | *(empty)* | Hugging Face token (auto-used for gated `huggingface.co` URLs) |
+| `CF_API_KEY` | *(empty)* | CivitAI API key (used for `civitai.com` URLs in `models.yaml` and saved to `comfyui-civit-auto-dl/config.json`) |
+| `HF_TOKEN` | *(empty)* | Hugging Face token (used for gated `huggingface.co` URLs in `models.yaml` and saved to `comfyui-civit-auto-dl/config.json`) |
 
 ---
 

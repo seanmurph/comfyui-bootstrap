@@ -271,6 +271,54 @@ else
   git -C "$CIVIT_AUTO_DL_DIR" pull --ff-only || true
 fi
 
+# Seed comfyui-civit-auto-dl/config.json from CF_API_KEY / HF_TOKEN env vars if set
+if [ -n "${CF_API_KEY:-${CIVITAI_API_KEY:-${CAI_API_KEY:-}}}" ] || [ -n "${HF_TOKEN:-${HUGGINGFACE_HUB_TOKEN:-${HUGGING_FACE_HUB_TOKEN:-}}}" ]; then
+  export CIVIT_AUTO_DL_DIR
+  "$COMFY_DIR/.venv/bin/python" - <<'EOF'
+import json
+import os
+
+cfg_path = os.path.join(os.environ["CIVIT_AUTO_DL_DIR"], "config.json")
+data = {}
+if os.path.isfile(cfg_path):
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+    except (OSError, json.JSONDecodeError):
+        pass
+
+civit_key = (
+    os.environ.get("CF_API_KEY")
+    or os.environ.get("CIVITAI_API_KEY")
+    or os.environ.get("CAI_API_KEY")
+    or ""
+).strip()
+hf_token = (
+    os.environ.get("HF_TOKEN")
+    or os.environ.get("HUGGINGFACE_HUB_TOKEN")
+    or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    or ""
+).strip()
+
+updated = []
+if civit_key:
+    data["civitai_api_key"] = civit_key
+    updated.append("civitai_api_key")
+if hf_token:
+    data["hf_token"] = hf_token
+    updated.append("hf_token")
+
+if updated:
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.chmod(cfg_path, 0o600)
+    print(f"    Configured comfyui-civit-auto-dl/config.json ({', '.join(updated)}).")
+EOF
+fi
+
 # Setup config 
 "$COMFY_DIR/.venv/bin/python" - <<'EOF'
 import configparser
