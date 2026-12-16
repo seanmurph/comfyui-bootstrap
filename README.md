@@ -110,9 +110,10 @@ MOSS_image:
 ```bash
 # From a cloned repo on the instance:
 CF_API_KEY="..." HF_TOKEN="..." ./bootstrap_comfyui.sh -init MOSS_image
+HF_TOKEN="..." ./bootstrap_comfyui.sh -init LTX_2_5
 
 # Pull multiple packs at once:
-./bootstrap_comfyui.sh -init MOSS_image,my_loras
+./bootstrap_comfyui.sh -init MOSS_image,LTX_2_5
 
 # Or while streaming over SSH (pointing to your raw models.yaml URL with GH_TOKEN):
 ssh ubuntu@<INSTANCE_IP> \

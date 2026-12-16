@@ -27,6 +27,28 @@ MOSS_image:
     dest: diffusion_models
     filename: moss_image_sft_bf16.safetensors
 
+# Default ComfyUI `video_ltx2_5_i2v` (LTX 2.5 Image-to-Video) template models.
+# Note: Lightricks/LTX-2.5 is a gated HF repo — accept terms on Hugging Face and pass HF_TOKEN.
+LTX_2_5:
+  - url: https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors
+    dest: diffusion_models
+    filename: ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors
+  - url: https://huggingface.co/Lightricks/LTX-2.5/resolve/main/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors
+    dest: text_encoders
+    filename: gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors
+  - url: https://huggingface.co/Comfy-Org/gemma-4/resolve/main/text_encoders/gemma4_e2b_it_int8_convrot.safetensors
+    dest: text_encoders
+    filename: gemma4_e2b_it_int8_convrot.safetensors
+  - url: https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-video-vae-bf16.safetensors
+    dest: vae
+    filename: ltx-2.5-video-vae-bf16.safetensors
+  - url: https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-audio-vae-bf16.safetensors
+    dest: vae
+    filename: ltx-2.5-audio-vae-bf16.safetensors
+  - url: https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors
+    dest: latent_upscale_models
+    filename: ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors
+
   # Example text encoder / diffusion model entries:
   # - url: https://huggingface.co/<org>/<repo>/resolve/main/qwen3.5_9b_bf16.safetensors
   #   dest: text_encoders
