@@ -229,6 +229,25 @@ if [ "$ENABLE_SAGE_ATTENTION" = "1" ]; then
         CUDART_SO=$(find "$CUDA_HOME/lib" -maxdepth 1 -name 'libcudart.so.*' | head -n1 || true)
         [ -n "$CUDART_SO" ] && ln -sf "$CUDART_SO" "$CUDA_HOME/lib/libcudart.so"
       fi
+      # Ubuntu 26.04 (glibc 2.41+) declares rsqrt/rsqrtf with noexcept(true) in bits/mathcalls.h,
+      # which clashes with CUDA 13.0's crt/math_functions.h. Patch the venv header in-place.
+      if [ -n "${CUDA_HOME:-}" ] && [ -f "$CUDA_HOME/include/crt/math_functions.h" ]; then
+        "$COMFY_DIR/.venv/bin/python" - <<'PYEOF'
+import os, pathlib, re
+mathcalls = pathlib.Path("/usr/include/x86_64-linux-gnu/bits/mathcalls.h")
+cuda_math = pathlib.Path(os.environ["CUDA_HOME"]) / "include" / "crt" / "math_functions.h"
+if mathcalls.is_file() and "rsqrt" in mathcalls.read_text(errors="ignore"):
+    txt = cuda_math.read_text(encoding="utf-8")
+    new_txt = re.sub(
+        r"(\brsqrt\s*\(\s*double\b[^;)]*\)|\brsqrtf\s*\(\s*float\b[^;)]*\))(?!\s*noexcept)\s*;",
+        r"\1 noexcept(true);",
+        txt,
+    )
+    if new_txt != txt:
+        cuda_math.write_text(new_txt, encoding="utf-8")
+        print("    Patched venv crt/math_functions.h (rsqrt/rsqrtf noexcept) for glibc 2.41+.")
+PYEOF
+      fi
       export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-$SAGE_NVCC_FLAGS}"
 
       uv pip install --python "$COMFY_DIR/.venv/bin/python" ninja packaging
