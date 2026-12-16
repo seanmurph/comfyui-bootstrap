@@ -22,6 +22,7 @@ INIT_PACKS="${INIT_PACKS:-}"                              # Comma-separated mode
 MODELS_CONFIG="${MODELS_CONFIG:-}"                        # Optional path or URL to models.yaml
 INIT_NODES="${INIT_NODES:-}"                              # Comma-separated custom node packs from nodes.yaml
 NODES_CONFIG="${NODES_CONFIG:-}"                          # Optional path or URL to nodes.yaml
+COMFY_SETTINGS_FILE="${COMFY_SETTINGS_FILE:-}"            # Optional path or URL to custom comfy.settings.json
 CALLER_DIR="$(pwd)"
 
 # Parse optional CLI arguments (e.g. -init MOSS_image --nodes default --highvram --fast)
@@ -55,6 +56,11 @@ while [[ $# -gt 0 ]]; do
       NODES_CONFIG="$2"
       shift 2
       ;;
+    --settings-file|-s)
+      [[ $# -lt 2 ]] && { echo "Error: $1 requires a path or URL to comfy.settings.json." >&2; exit 1; }
+      COMFY_SETTINGS_FILE="$2"
+      shift 2
+      ;;
     -highvram|--highvram)
       HIGH_VRAM=1
       shift
@@ -84,6 +90,7 @@ Options:
   -m, --models-file <path>    Path or URL to models.yaml (defaults to ./models.yaml or $COMFY_DIR/models.yaml)
   -nodes, --nodes <packs>     Custom node pack(s) from nodes.yaml to install before starting ComfyUI
   -n, --nodes-file <path>     Path or URL to nodes.yaml (defaults to ./nodes.yaml or $COMFY_DIR/nodes.yaml)
+  -s, --settings-file <path>  Path or URL to comfy.settings.json to merge into user/default/comfy.settings.json
   --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (96GB+ GPUs like RTX PRO 6000)
   --sage-attention            Install SageAttention 2+ (sm_120) and pass --use-sage-attention
   --fast                      Pass --fast fp16_accumulation (override via FAST_FLAGS)
@@ -358,6 +365,64 @@ cp["default"]["allow_flagged_nodepack_install"] = "true"
 
 with open(cfg_path, "w") as f:
     cp.write(f)
+EOF
+
+# Persist ComfyUI user settings (Nodes 2.0 + Nord theme defaults, plus optional comfy.settings.json)
+export CALLER_DIR COMFY_SETTINGS_FILE
+"$COMFY_DIR/.venv/bin/python" - <<'EOF'
+import json
+import os
+import urllib.request
+
+target_path = os.path.join(os.environ["COMFY_DIR"], "user", "default", "comfy.settings.json")
+os.makedirs(os.path.dirname(target_path), exist_ok=True)
+
+settings = {}
+if os.path.isfile(target_path):
+    try:
+        with open(target_path, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+            if isinstance(loaded, dict):
+                settings = loaded
+    except (OSError, json.JSONDecodeError):
+        pass
+
+# Built-in defaults (applied even when piped via curl without cloning the repo)
+desired = {
+    "Comfy.VueNodes.Enabled": True,
+    "Comfy.ColorPalette": "nord",
+}
+
+# Merge overrides from --settings-file / COMFY_SETTINGS_FILE or ./comfy.settings.json if present
+src = os.environ.get("COMFY_SETTINGS_FILE", "").strip()
+if not src:
+    local_candidate = os.path.join(os.environ.get("CALLER_DIR", ""), "comfy.settings.json")
+    if os.path.isfile(local_candidate):
+        src = local_candidate
+
+if src:
+    try:
+        if src.startswith(("http://", "https://")):
+            headers = {}
+            gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+            if gh_token and "githubusercontent.com" in src:
+                headers["Authorization"] = f"Bearer {gh_token}"
+            req = urllib.request.Request(src, headers=headers)
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                extra = json.loads(resp.read().decode("utf-8"))
+        else:
+            with open(src, "r", encoding="utf-8") as f:
+                extra = json.load(f)
+        if isinstance(extra, dict):
+            desired.update(extra)
+    except Exception as e:
+        print(f"    Warning: Could not load custom settings from {src}: {e}")
+
+settings.update(desired)
+with open(target_path, "w", encoding="utf-8") as f:
+    json.dump(settings, f, indent=2)
+    f.write("\n")
+print(f"    Persisted ComfyUI user settings to {target_path} (Nodes 2.0 + Nord theme).")
 EOF
 
 echo "==> [6/7] Installing comfy-url & civitdl helpers + cloudflared..."

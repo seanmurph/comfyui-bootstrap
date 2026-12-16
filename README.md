@@ -26,6 +26,7 @@ Self-contained bootstrap scripts for provisioning **ComfyUI + ComfyUI-Manager + 
 | `comfy-models` | Standalone CLI to list/pull model packs from `models.yaml` |
 | `nodes.yaml` | Declarative custom node packs (GitHub URLs or ComfyUI Registry IDs) installed via `--nodes <pack>` or `comfy-nodes` |
 | `comfy-nodes` | Standalone CLI to list/install custom node packs from `nodes.yaml` |
+| `comfy.settings.json` | Persisted ComfyUI UI preferences (Nodes 2.0 + Nord color theme) merged into `ComfyUI/user/default/comfy.settings.json` |
 | `civitdl` | Standalone CivitAI downloader (`curl` redirect/auth resolver + multi-connection `aria2c`) |
 | `comfy-url` | Standalone copy of the helper installed to `/usr/local/bin/comfy-url` |
 | `setup_systemd.sh` | Standalone script to add `systemd` auto-start services to an already-provisioned instance |
