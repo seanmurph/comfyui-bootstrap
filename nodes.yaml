@@ -10,12 +10,10 @@
 # ==============================================================================
 
 default:
-  - https://github.com/ltdrdata/ComfyUI-Impact-Pack
-  - https://github.com/ltdrdata/ComfyUI-Impact-Subpack
   - https://github.com/chflame163/ComfyUI_LayerStyle
-  - https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
   - https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit
   - https://github.com/cubiq/ComfyUI_essentials
+  - https://github.com/rgthree/rgthree-comfy.git
 
 # Optional smaller packs (can be combined, e.g. --nodes moss,upscale):
 moss:
