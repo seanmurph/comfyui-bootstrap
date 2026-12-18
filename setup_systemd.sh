@@ -8,12 +8,16 @@ set -euo pipefail
 
 PORT="${PORT:-8188}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}"
-HIGH_VRAM="${HIGH_VRAM:-0}" # Set to 1 for --disable-dynamic-vram --highvram (e.g. RTX PRO 6000 96GB)
+HIGH_VRAM="${HIGH_VRAM:-0}"                         # Set to 1 for --highvram (e.g. RTX PRO 6000 96GB)
+DISABLE_DYNAMIC_VRAM="${DISABLE_DYNAMIC_VRAM:-0}"   # Set to 1 for --disable-dynamic-vram
 COMFY_ARGS="${COMFY_ARGS:-}"
 
 COMFY_LAUNCH_ARGS="--listen 0.0.0.0 --port ${PORT}"
+if [ "$DISABLE_DYNAMIC_VRAM" = "1" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram"
+fi
 if [ "$HIGH_VRAM" = "1" ]; then
-  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram --highvram"
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --highvram"
 fi
 if [ -n "$COMFY_ARGS" ]; then
   COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} ${COMFY_ARGS}"

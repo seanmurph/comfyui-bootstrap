@@ -69,7 +69,8 @@ cd comfyui-bootstrap
 | --- | --- | --- |
 | `ENABLE_CLOUDFLARE_TUNNEL` | `1` | Set to `0` to disable `cloudflared` and the Cloudflare Quick Tunnel |
 | `ENABLE_SYSTEMD` | `1` | Set to `0` to skip `systemd` services and run via `nohup` |
-| `HIGH_VRAM` | `0` | Set to `1` (or pass `--highvram`) to add `--disable-dynamic-vram --highvram` (best for 96 GB GPUs like RTX PRO 6000) |
+| `HIGH_VRAM` | `0` | Set to `1` (or pass `--highvram`) to add `--highvram` (keeps models pinned in VRAM; best for 96 GB GPUs like RTX PRO 6000) |
+| `DISABLE_DYNAMIC_VRAM` | `0` | Set to `1` (or pass `--disable-dynamic-vram`) to disable `comfy-aimdo` DynamicVRAM and use classic VRAM offloading (safe on 32 GB RTX 5090) |
 | `ENABLE_SAGE_ATTENTION` | `0` | Set to `1` (or pass `--sage-attention`) to install SageAttention 2+ (`sm_120`) and pass `--use-sage-attention` |
 | `SAGE_WHEEL_URL` | *(empty)* | Optional prebuilt SageAttention `.whl` URL (skips source compilation when using `--sage-attention`) |
 | `ENABLE_FAST` | `0` | Set to `1` (or pass `--fast`) to pass `--fast fp16_accumulation` (customize via `FAST_FLAGS`) |

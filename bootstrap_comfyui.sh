@@ -10,7 +10,8 @@ PORT="${PORT:-8188}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu130}"
 ENABLE_CLOUDFLARE_TUNNEL="${ENABLE_CLOUDFLARE_TUNNEL:-1}" # Set to 0 to disable Cloudflare Quick Tunnel
 ENABLE_SYSTEMD="${ENABLE_SYSTEMD:-1}"                     # Set to 1 to auto-start on boot (when systemd is available)
-HIGH_VRAM="${HIGH_VRAM:-0}"                               # Set to 1 (or pass --highvram) for --disable-dynamic-vram --highvram (e.g. RTX PRO 6000 96GB)
+HIGH_VRAM="${HIGH_VRAM:-0}"                               # Set to 1 (or pass --highvram) for --highvram (e.g. RTX PRO 6000 96GB)
+DISABLE_DYNAMIC_VRAM="${DISABLE_DYNAMIC_VRAM:-0}"         # Set to 1 (or pass --disable-dynamic-vram) to disable comfy-aimdo DynamicVRAM paging
 ENABLE_SAGE_ATTENTION="${ENABLE_SAGE_ATTENTION:-0}"       # Set to 1 (or pass --sage-attention) to install SageAttention 2+ & pass --use-sage-attention
 SAGE_WHEEL_URL="${SAGE_WHEEL_URL:-}"                      # Optional prebuilt SageAttention .whl URL (skips compiling from source)
 ENABLE_FAST="${ENABLE_FAST:-0}"                           # Set to 1 (or pass --fast) to pass --fast $FAST_FLAGS
@@ -65,6 +66,10 @@ while [[ $# -gt 0 ]]; do
       HIGH_VRAM=1
       shift
       ;;
+    -disable-dynamic-vram|--disable-dynamic-vram)
+      DISABLE_DYNAMIC_VRAM=1
+      shift
+      ;;
     --sage-attention)
       ENABLE_SAGE_ATTENTION=1
       shift
@@ -91,7 +96,8 @@ Options:
   -nodes, --nodes <packs>     Custom node pack(s) from nodes.yaml to install before starting ComfyUI
   -n, --nodes-file <path>     Path or URL to nodes.yaml (defaults to ./nodes.yaml or $COMFY_DIR/nodes.yaml)
   -s, --settings-file <path>  Path or URL to comfy.settings.json to merge into user/default/comfy.settings.json
-  --highvram                  Pass --disable-dynamic-vram --highvram to ComfyUI (96GB+ GPUs like RTX PRO 6000)
+  --highvram                  Pass --highvram to ComfyUI (keep models pinned in VRAM; 96GB+ GPUs like RTX PRO 6000)
+  --disable-dynamic-vram      Pass --disable-dynamic-vram to ComfyUI (use classic VRAM management instead of DynamicVRAM)
   --sage-attention            Install SageAttention 2+ (sm_120) and pass --use-sage-attention
   --fast                      Pass --fast fp16_accumulation (override via FAST_FLAGS)
   --compile-cache             Persist Triton & TorchInductor caches in $COMFY_DIR/.cache across reboots
@@ -108,8 +114,11 @@ USAGE
 done
 
 COMFY_LAUNCH_ARGS="--listen 0.0.0.0 --port ${PORT}"
+if [ "$DISABLE_DYNAMIC_VRAM" = "1" ]; then
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram"
+fi
 if [ "$HIGH_VRAM" = "1" ]; then
-  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --disable-dynamic-vram --highvram"
+  COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --highvram"
 fi
 if [ "$ENABLE_FAST" = "1" ]; then
   COMFY_LAUNCH_ARGS="${COMFY_LAUNCH_ARGS} --fast ${FAST_FLAGS}"
