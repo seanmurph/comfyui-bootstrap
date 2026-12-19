@@ -156,10 +156,9 @@ default:
 # From a cloned repo:
 ./bootstrap_comfyui.sh --nodes default -init MOSS_image
 
-# Or piped via curl:
+# Or piped via curl (uses the repo's nodes.yaml automatically):
 curl -fsSL "https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/bootstrap_comfyui.sh?$(date +%s)" \
-  | bash -s -- --nodes default \
-      --nodes-file https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/nodes.yaml
+  | bash -s -- --nodes default -init LTX_2_5
 ```
 
 ### Install node packs anytime later on the instance

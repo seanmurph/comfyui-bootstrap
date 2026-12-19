@@ -563,6 +563,8 @@ def resolve_comfy_dir() -> str:
         return "/workspace/ComfyUI"
     return os.path.expanduser("~/ComfyUI")
 
+DEFAULT_MODELS_URL = "https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/models.yaml"
+
 def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
     candidates = []
     if config_arg:
@@ -572,6 +574,7 @@ def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
     candidates.extend([
         os.path.join(os.getcwd(), "models.yaml"),
         os.path.join(comfy_dir, "models.yaml"),
+        DEFAULT_MODELS_URL,
     ])
 
     source = None
@@ -586,11 +589,15 @@ def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
         sys.exit(1)
 
     if source.startswith(("http://", "https://")):
+        import time
+        fetch_url = source
+        if "raw.githubusercontent.com" in fetch_url and "?" not in fetch_url:
+            fetch_url = f"{fetch_url}?t={int(time.time())}"
         headers = {}
         gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if gh_token and "githubusercontent.com" in source:
             headers["Authorization"] = f"Bearer {gh_token}"
-        req = urllib.request.Request(source, headers=headers)
+        req = urllib.request.Request(fetch_url, headers=headers)
         with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8")
         data = yaml.safe_load(raw) or {}
@@ -767,6 +774,8 @@ def resolve_comfy_dir() -> str:
         return "/workspace/ComfyUI"
     return os.path.expanduser("~/ComfyUI")
 
+DEFAULT_NODES_URL = "https://raw.githubusercontent.com/seanmurph/comfyui-bootstrap/main/nodes.yaml"
+
 def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
     candidates = []
     if config_arg:
@@ -776,6 +785,7 @@ def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
     candidates.extend([
         os.path.join(os.getcwd(), "nodes.yaml"),
         os.path.join(comfy_dir, "nodes.yaml"),
+        DEFAULT_NODES_URL,
     ])
 
     source = None
@@ -790,11 +800,15 @@ def load_config(config_arg: str | None, comfy_dir: str) -> tuple[dict, str]:
         sys.exit(1)
 
     if source.startswith(("http://", "https://")):
+        import time
+        fetch_url = source
+        if "raw.githubusercontent.com" in fetch_url and "?" not in fetch_url:
+            fetch_url = f"{fetch_url}?t={int(time.time())}"
         headers = {}
         gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if gh_token and "githubusercontent.com" in source:
             headers["Authorization"] = f"Bearer {gh_token}"
-        req = urllib.request.Request(source, headers=headers)
+        req = urllib.request.Request(fetch_url, headers=headers)
         with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8")
         data = yaml.safe_load(raw) or {}
